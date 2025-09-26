@@ -1,0 +1,230 @@
+import pandas as pd
+import re
+from typing import List, Tuple, Optional
+
+class SundaPOSTagger:
+    def __init__(self, dataset_path: str):
+        """
+        Initialize Sunda POS Tagger with dataset
+
+        Args:
+            dataset_path: Path to CSV file with Sunda words and POS tags
+        """
+        self.dataset = self._load_dataset(dataset_path)
+        self.word_dict = self._create_word_dict()
+
+    def _load_dataset(self, dataset_path: str) -> pd.DataFrame:
+        """Load dataset from CSV file"""
+        try:
+            df = pd.read_csv(dataset_path, sep=';', header=None, names=['word', 'tag'])
+            df['word'] = df['word'].str.strip()
+            df['tag'] = df['tag'].str.strip()
+            df = df.dropna(subset=['word'])
+            return df
+        except Exception as e:
+            raise Exception(f"Error loading dataset: {e}")
+
+    def _create_word_dict(self) -> dict:
+        """Create dictionary for fast word lookup"""
+        word_dict = {}
+        for _, row in self.dataset.iterrows():
+            word = row['word'].lower()
+            # Handle multiple words (comma separated)
+            if ',' in word:
+                words = [w.strip() for w in word.split(',')]
+                for w in words:
+                    word_dict[w] = row['tag']
+            else:
+                word_dict[word] = row['tag']
+        return word_dict
+
+    def _get_word_tag(self, word: str) -> Optional[str]:
+        """Get tag for a word from dataset"""
+        return self.word_dict.get(word.lower())
+
+    def _check_infiks_ar(self, word: str) -> Tuple[bool, str]:
+        """Check for -ar- infix pattern (huruf ke-2 'a' dan ke-3 'r')"""
+        if len(word) >= 4 and word[1] == 'a' and word[2] == 'r':
+            # Remove -ar- infix
+            base_word = word[0] + word[3:]
+            return True, base_word
+        return False, word
+
+    def _apply_kb_rules(self, word: str) -> Optional[str]:
+        """Apply KB rules to determine if word should be tagged as KB"""
+        word_lower = word.lower()
+
+        # Rule: (-ar- jika huruf ke-2 a dan ke-3 r) + KB
+        has_ar_infix, word_without_ar = self._check_infiks_ar(word_lower)
+        if has_ar_infix:
+            base_tag = self._get_word_tag(word_without_ar)
+            if base_tag == 'KB':
+                return 'KB'
+            # Continue with other rules using word_without_ar
+            word_lower = word_without_ar
+
+        # Rule: ka- + KS
+        if word_lower.startswith('ka'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'KS':
+                return 'KB'
+
+        # Rule: pa- + [KB / KP / KS]
+        if word_lower.startswith('pa'):
+            base_word = word_lower[2:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        # Rule: pang- + [KB / KS]
+        if word_lower.startswith('pang'):
+            base_word = word_lower[4:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KS']:
+                    return 'KB'
+
+        # Rule: ar- + KB
+        if word_lower.startswith('ar'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'KB':
+                return 'KB'
+
+        # Rule: [KB / KP / KS] + -an
+        if word_lower.endswith('an'):
+            base_word = word_lower[:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        # Rule: [KB / KP] + -eun
+        if word_lower.endswith('eun'):
+            base_word = word_lower[:-3]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP']:
+                    return 'KB'
+
+        # Rule: [KB / KP / KS / WIL] + -na
+        if word_lower.endswith('na'):
+            base_word = word_lower[:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS', 'WIL']:
+                    return 'KB'
+
+        # Rule: ka- + [KB / KP / KS] + -an
+        if word_lower.startswith('ka') and word_lower.endswith('an'):
+            base_word = word_lower[2:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        # Rule: pa- + [KB / KP / KS] + -an
+        if word_lower.startswith('pa') and word_lower.endswith('an'):
+            base_word = word_lower[2:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        # Rule: per- + KP + -an
+        if word_lower.startswith('per') and word_lower.endswith('an'):
+            base_word = word_lower[3:-2]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KB'
+
+        # Rule: pi- + KB + -an
+        if word_lower.startswith('pi') and word_lower.endswith('an'):
+            base_word = word_lower[2:-2]
+            if base_word and self._get_word_tag(base_word) == 'KB':
+                return 'KB'
+
+        # Rule: pi- + [KB / KP / KS] + -eun
+        if word_lower.startswith('pi') and word_lower.endswith('eun'):
+            base_word = word_lower[2:-3]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        return None
+
+    def tag_word(self, word: str) -> str:
+        """Tag a single word"""
+        # First check exact match in dataset
+        exact_tag = self._get_word_tag(word)
+        if exact_tag:
+            return exact_tag
+
+        # Apply KB rules
+        kb_tag = self._apply_kb_rules(word)
+        if kb_tag:
+            return kb_tag
+
+        # Default tag if no rules match
+        return 'UNK'  # Unknown
+
+    def tag_sentence(self, sentence: str) -> List[Tuple[str, str]]:
+        """
+        Tag all words in a sentence
+
+        Args:
+            sentence: Input sentence in Sunda
+
+        Returns:
+            List of tuples (word, tag)
+        """
+        # Simple tokenization (split by whitespace and remove punctuation)
+        words = re.findall(r'\b\w+\b', sentence)
+
+        tagged_words = []
+        for word in words:
+            tag = self.tag_word(word)
+            tagged_words.append((word, tag))
+
+        return tagged_words
+
+    def tag_sentence_string(self, sentence: str) -> str:
+        """
+        Tag sentence and return as formatted string
+        """
+        tagged_words = self.tag_sentence(sentence)
+        result = []
+        for word, tag in tagged_words:
+            result.append(f"{word}/{tag}")
+        return " ".join(result)
+
+# Contoh penggunaan
+if __name__ == "__main__":
+    # Initialize tagger dengan dataset
+    tagger = SundaPOSTagger('/content/drive/MyDrive/Anotasi/dataset_kata_dan_tag_sunda.csv')
+
+    # Contoh penggunaan
+    print("=== Sunda POS Tagger ===\n")
+
+    # Tag kata tunggal
+    test_words = ["abus", "aceuk", "ngacleng", "kahadean", "pangaweruh"]
+    print("Tag kata tunggal:")
+    for word in test_words:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
+
+    print("\n" + "="*50 + "\n")
+
+    # Tag kalimat
+    test_sentences = [
+        "Abdi resep pisan ka tanah Sunda",
+        "Manehna keur ngajarkeun budak alit",
+        "Pangaweruh teh hade pisan"
+    ]
+
+    print("Tag kalimat:")
+    for sentence in test_sentences:
+        print(f"Input: {sentence}")
+        tagged = tagger.tag_sentence_string(sentence)
+        print(f"Output: {tagged}")
+        print()
