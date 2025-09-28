@@ -468,6 +468,115 @@ class SundaPOSTagger:
 
         return None
 
+    def _apply_kp_rules_rajèkan(self, word: str) -> Optional[str]:
+        """Apply KP rules for kecap rajèkan (kata berulang)"""
+        word_lower = word.lower()
+
+        # Rule 1: KP diulang 2x dengan tanda -
+        if '-' in word_lower:
+            parts = word_lower.split('-')
+            if len(parts) == 2:
+                word1, word2 = parts[0], parts[1]
+
+                # Rule 1: Exact repetition of KP
+                if word1 == word2 and self._get_word_tag(word1) == 'KP':
+                    return 'KP'
+
+                # Rule 2: Similar with 1-3 character difference and second word is KP
+                if (self._is_similar_with_difference(word1, word2, max_diff=3) and
+                    self._get_word_tag(word2) == 'KP'):
+                    return 'KP'
+
+        # Rule 3: Double letter repetition at start + KP base
+        has_rep, base_word, _ = self._check_double_letter_repetition(word_lower)
+        if has_rep:
+            base_tag = self._get_word_tag(base_word)
+            if base_tag == 'KP':
+                return 'KP'
+
+        # Rule 4: di- + KP repeated with -
+        if word_lower.startswith('di') and '-' in word_lower:
+            remaining = word_lower[2:]  # Remove di-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'KP':
+                        return 'KP'
+
+        # Rule 5: di- + KP repeated with - + -keun
+        if (word_lower.startswith('di') and '-' in word_lower and 
+            word_lower.endswith('keun')):
+            # Remove di- and -keun
+            middle_part = word_lower[2:-4]
+            if '-' in middle_part:
+                parts = middle_part.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'KP':
+                        return 'KP'
+
+        # Rule 6: di- + double letter repetition + -keun
+        if (word_lower.startswith('di') and word_lower.endswith('keun')):
+            # Remove di- and -keun
+            middle_part = word_lower[2:-4]
+            has_rep, base_word, _ = self._check_double_letter_repetition(middle_part)
+            if has_rep:
+                # Tag should be KP regardless of base_word tag based on rule
+                return 'KP'
+
+        # Rule 7: ka- + [KB/KP] repeated with -
+        if word_lower.startswith('ka') and '-' in word_lower:
+            remaining = word_lower[2:]  # Remove ka-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    base_tag = self._get_word_tag(parts[0])
+                    if base_tag in ['KB', 'KP']:
+                        return 'KP'
+
+        # Rule 8: nga- + [KS/KP] repeated with -
+        if word_lower.startswith('nga') and '-' in word_lower:
+            remaining = word_lower[3:]  # Remove nga-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    base_tag = self._get_word_tag(parts[0])
+                    if base_tag in ['KS', 'KP']:
+                        return 'KP'
+
+        # Rule 9: ng- + word-word + -keun (both words have ng- prefix)
+        if '-' in word_lower and word_lower.endswith('keun'):
+            word_without_keun = word_lower[:-4]
+            if '-' in word_without_keun:
+                parts = word_without_keun.split('-')
+                if (len(parts) == 2 and 
+                    parts[0].startswith('ng') and parts[1].startswith('ng')):
+                    # Remove ng- from both parts
+                    word1_without_ng = parts[0][2:]
+                    word2_without_ng = parts[1][2:]
+                    if (word1_without_ng == word2_without_ng and 
+                        self._get_word_tag(word1_without_ng) == 'KP'):
+                        return 'KP'
+
+        # Rule 10: pa- + KS repeated with -
+        if word_lower.startswith('pa') and '-' in word_lower:
+            remaining = word_lower[2:]  # Remove pa-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'KS':
+                        return 'KP'
+
+        # Rule 11: ti- + double letter repetition + KS base
+        if word_lower.startswith('ti'):
+            remaining = word_lower[2:]
+            has_rep, base_word, _ = self._check_double_letter_repetition(remaining)
+            if has_rep:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag == 'KS':
+                    return 'KP'
+
+        return None
+
     def tag_word(self, word: str) -> str:
         """Tag a single word"""
         # First check exact match in dataset
@@ -484,6 +593,11 @@ class SundaPOSTagger:
         kb_rundayan_tag = self._apply_kb_rules_rundayan(word)
         if kb_rundayan_tag:
             return kb_rundayan_tag
+
+        # Apply KP rules for kecap rajèkan (repetition)
+        kp_rajèkan_tag = self._apply_kp_rules_rajèkan(word)
+        if kp_rajèkan_tag:
+            return kp_rajèkan_tag
 
         # Apply KP rules for kecap rundayan (affixes)
         kp_rundayan_tag = self._apply_kp_rules_rundayan(word)
@@ -604,3 +718,25 @@ if __name__ == "__main__":
         tagged = tagger.tag_sentence_string(sentence)
         print(f"Output: {tagged}")
         print()
+
+    # Test kata dengan rule KP rajèkan (pengulangan)
+    print("Test KP Rajèkan (pengulangan):")
+    test_kp_rajèkan = [
+        "tulis-tulis",         # Rule 1: KP diulang
+        "tulis-tulus",         # Rule 2: Similar dengan perbedaan + KP
+        "tutulis",             # Rule 3: Double letter + KP base
+        "dirasa-rasa",         # Rule 4: di- + KP repeated
+        "dirasa-rasakeun",     # Rule 5: di- + KP repeated + -keun
+        "ditataliskeun",       # Rule 6: di- + double letter + -keun
+        "kaombak-ombak",       # Rule 7: ka- + KB/KP repeated
+        "ngabèda-bèda",        # Rule 8: nga- + KS/KP repeated
+        "ngtulis-ngtuliskeun", # Rule 9: ng-word-word + -keun
+        "patarik-tarik",       # Rule 10: pa- + KS repeated
+        "titopotok"            # Rule 11: ti- + double letter + KS base
+    ]
+
+    for word in test_kp_rajèkan:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
+
+    print("\n" + "="*50 + "\n")
