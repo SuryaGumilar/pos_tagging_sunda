@@ -955,6 +955,80 @@ class SundaPOSTagger:
 
         return None
 
+    def _apply_wil_rules_rundayan(self, word: str) -> Optional[str]:
+        """Apply WIL rules for kecap rundayan (kata berimbuhan)"""
+        word_lower = word.lower()
+        
+        # Rule 1: ka- + WIL
+        if word_lower.startswith('ka'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'WIL':
+                return 'WIL'
+        
+        # Rule 2: sa- + WIL
+        if word_lower.startswith('sa'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'WIL':
+                return 'WIL'
+        
+        # Rule 3: WIL + -an
+        if word_lower.endswith('an'):
+            base_word = word_lower[:-2]
+            if base_word and self._get_word_tag(base_word) == 'WIL':
+                return 'WIL'
+        
+        return None
+
+    def _apply_wil_rules_rajèkan(self, word: str) -> Optional[str]:
+        """Apply WIL rules for kecap rajèkan (kata berulang)"""
+        word_lower = word.lower()
+        
+        # Rule 1: WIL diulang 2x dengan tanda -
+        if '-' in word_lower:
+            parts = word_lower.split('-')
+            if len(parts) == 2:
+                word1, word2 = parts[0], parts[1]
+                
+                # Exact repetition of WIL
+                if word1 == word2 and self._get_word_tag(word1) == 'WIL':
+                    return 'WIL'
+        
+        # Rule 2: WIL diulang 2x dengan - dan punya akhiran -na
+        if '-' in word_lower and word_lower.endswith('na'):
+            word_without_na = word_lower[:-2]
+            if '-' in word_without_na:
+                parts = word_without_na.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'WIL':
+                        return 'WIL'
+        
+        # Rule 3: Double letter repetition (huruf ke-2 dan ke-3 diulang)
+        has_rep, base_word, _ = self._check_double_letter_repetition(word_lower)
+        if has_rep:
+            base_tag = self._get_word_tag(base_word)
+            if base_tag == 'WIL':
+                return 'WIL'
+        
+        # Rule 4: mang- + WIL repeated with -
+        if word_lower.startswith('mang') and '-' in word_lower:
+            remaining = word_lower[4:]  # Remove mang-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'WIL':
+                        return 'WIL'
+        
+        # Rule 5: Double letter repetition + -an + WIL base
+        if word_lower.endswith('an'):
+            word_without_an = word_lower[:-2]
+            has_rep, base_word, _ = self._check_double_letter_repetition(word_without_an)
+            if has_rep:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag == 'WIL':
+                    return 'WIL'
+        
+        return None
+
     def tag_word(self, word: str) -> str:
         """Tag a single word"""
         # First check exact match in dataset
@@ -991,6 +1065,16 @@ class SundaPOSTagger:
         ks_rundayan_tag = self._apply_ks_rules_rundayan(word)
         if ks_rundayan_tag:
             return ks_rundayan_tag
+
+        # Apply WIL rules for kecap rajèkan (repetition)
+        wil_rajèkan_tag = self._apply_wil_rules_rajèkan(word)
+        if wil_rajèkan_tag:
+            return wil_rajèkan_tag
+
+        # Apply WIL rules for kecap rundayan (affixes)
+        wil_rundayan_tag = self._apply_wil_rules_rundayan(word)
+        if wil_rundayan_tag:
+            return wil_rundayan_tag
 
         # Default tag if no rules match
         return 'UNK'  # Unknown
@@ -1195,3 +1279,31 @@ if __name__ == "__main__":
         print(f"{word} -> {tag}")
 
     print("\n" + "="*50 + "\n")
+
+    # Test kata dengan rule WIL rundayan (berimbuhan)
+    print("Test WIL Rundayan (berimbuhan):")
+    test_wil_rundayan = [
+        "kahiji",          # Rule 1: ka- + WIL
+        "sadua",           # Rule 2: sa- + WIL
+        "limaan"           # Rule 3: WIL + -an
+    ]
+
+    for word in test_wil_rundayan:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
+
+    print("\n" + "="*50 + "\n")
+
+    # Test kata dengan rule WIL rajèkan (pengulangan)
+    print("Test WIL Rajèkan (pengulangan):")
+    test_wil_rajèkan = [
+        "lima-lima",         # Rule 1: WIL diulang 2x
+        "opat-opatna",       # Rule 2: WIL diulang 2x + -na
+        "sababaraha",        # Rule 3: Double letter repetition (-ba-ba-)
+        "mangrèwu-rèwu",     # Rule 4: mang- + WIL repeated
+        "lilimaan"           # Rule 5: Double letter + -an
+    ]
+
+    for word in test_wil_rajèkan:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
