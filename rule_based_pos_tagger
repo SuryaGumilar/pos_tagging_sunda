@@ -50,6 +50,30 @@ class SundaPOSTagger:
             return True, base_word
         return False, word
 
+    def _check_infiks_ar_position(self, word: str, start_pos: int) -> Tuple[bool, str]:
+        """Check for -ar- infix at specific position"""
+        if len(word) > start_pos + 2 and word[start_pos] == 'a' and word[start_pos + 1] == 'r':
+            # Remove -ar- infix
+            base_word = word[:start_pos] + word[start_pos + 2:]
+            return True, base_word
+        return False, word
+
+    def _check_infiks_in(self, word: str) -> Tuple[bool, str]:
+        """Check for -in- infix pattern (huruf ke-2 'i' dan ke-3 'n')"""
+        if len(word) >= 4 and word[1] == 'i' and word[2] == 'n':
+            # Remove -in- infix
+            base_word = word[0] + word[3:]
+            return True, base_word
+        return False, word
+
+    def _check_infiks_um(self, word: str) -> Tuple[bool, str]:
+        """Check for -um- infix pattern (huruf ke-2 'u' dan ke-3 'm')"""
+        if len(word) >= 4 and word[1] == 'u' and word[2] == 'm':
+            # Remove -um- infix
+            base_word = word[0] + word[3:]
+            return True, base_word
+        return False, word
+
     def _check_double_letter_repetition(self, word: str) -> Tuple[bool, str, int]:
         """
         Check if word starts with double letter repetition (tutu..., coco..., sese...)
@@ -273,6 +297,177 @@ class SundaPOSTagger:
 
         return None
 
+    def _apply_kp_rules_rundayan(self, word: str) -> Optional[str]:
+        """Apply KP rules for kecap rundayan (kata berimbuhan)"""
+        word_lower = word.lower()
+
+        # Rule 1: ba- + [KB / KP]
+        if word_lower.startswith('ba'):
+            base_word = word_lower[2:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP']:
+                    return 'KP'
+
+        # Rule 2: di- + [KB / KP / WIL]
+        if word_lower.startswith('di'):
+            base_word = word_lower[2:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'WIL']:
+                    return 'KP'
+
+        # Rule 3: ka- + KP
+        if word_lower.startswith('ka'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KP'
+
+        # Rule 4: nga- + [KB / KP / KS / WIL / KT]
+        if word_lower.startswith('nga'):
+            base_word = word_lower[3:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS', 'WIL', 'KT']:
+                    return 'KP'
+
+        # Rule 5: pa- + KP
+        if word_lower.startswith('pa'):
+            base_word = word_lower[2:]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KP'
+
+        # Rule 6: (-ar- jika huruf ke-2 a dan ke-3 r) + [KP / KT]
+        has_ar_infix, word_without_ar = self._check_infiks_ar(word_lower)
+        if has_ar_infix:
+            base_tag = self._get_word_tag(word_without_ar)
+            if base_tag in ['KP', 'KT']:
+                return 'KP'
+
+        # Rule 7: ar- + [KP / KT]
+        if word_lower.startswith('ar'):
+            base_word = word_lower[2:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KP', 'KT']:
+                    return 'KP'
+
+        # Rule 8: (-in- jika huruf ke-2 i dan ke-3 n) + KP
+        has_in_infix, word_without_in = self._check_infiks_in(word_lower)
+        if has_in_infix:
+            base_tag = self._get_word_tag(word_without_in)
+            if base_tag == 'KP':
+                return 'KP'
+
+        # Rule 9: (-um- jika huruf ke-2 u dan ke-3 m) + [KB / KS]
+        has_um_infix, word_without_um = self._check_infiks_um(word_lower)
+        if has_um_infix:
+            base_tag = self._get_word_tag(word_without_um)
+            if base_tag in ['KB', 'KS']:
+                return 'KP'
+
+        # Rule 10: [KB / KP / KS] + -an
+        if word_lower.endswith('an'):
+            base_word = word_lower[:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KP'
+
+        # Rule 11: [KB / KP] + -keun
+        if word_lower.endswith('keun'):
+            base_word = word_lower[:-4]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP']:
+                    return 'KP'
+
+        # Rule 12: di- + (-ar- jika huruf ke-4 a dan ke-5 r) + KP
+        if word_lower.startswith('di') and len(word_lower) >= 6:
+            has_ar, word_without_ar = self._check_infiks_ar_position(word_lower[2:], 1)
+            if has_ar:
+                final_base = word_without_ar
+                if self._get_word_tag(final_base) == 'KP':
+                    return 'KP'
+
+        # Rule 13: ting- + (-ar- jika huruf ke-6 a dan ke-7 r) + KP
+        if word_lower.startswith('ting') and len(word_lower) >= 8:
+            has_ar, word_without_ar = self._check_infiks_ar_position(word_lower[4:], 1)
+            if has_ar:
+                final_base = word_without_ar
+                if self._get_word_tag(final_base) == 'KP':
+                    return 'KP'
+
+        # Rule 14: di- + [KP / KS / KB] + -an
+        if word_lower.startswith('di') and word_lower.endswith('an'):
+            base_word = word_lower[2:-2]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KP', 'KS', 'KB']:
+                    return 'KP'
+
+        # Rule 15: di- + [KP / KS / KB] + -keun
+        if word_lower.startswith('di') and word_lower.endswith('keun'):
+            base_word = word_lower[2:-4]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KP', 'KS', 'KB']:
+                    return 'KP'
+
+        # Rule 16: di- + (-ar- jika huruf ke-4 a dan ke-5 r) + [KP / KS / KB] + -an
+        if word_lower.startswith('di') and word_lower.endswith('an') and len(word_lower) >= 8:
+            middle_part = word_lower[2:-2]
+            has_ar, word_without_ar = self._check_infiks_ar_position(middle_part, 1)
+            if has_ar:
+                base_tag = self._get_word_tag(word_without_ar)
+                if base_tag in ['KP', 'KS', 'KB']:
+                    return 'KP'
+
+        # Rule 17: di- + (-ar- jika huruf ke-4 a dan ke-5 r) + [KP / KS / KB] + -keun
+        if word_lower.startswith('di') and word_lower.endswith('keun') and len(word_lower) >= 10:
+            middle_part = word_lower[2:-4]
+            has_ar, word_without_ar = self._check_infiks_ar_position(middle_part, 1)
+            if has_ar:
+                base_tag = self._get_word_tag(word_without_ar)
+                if base_tag in ['KP', 'KS', 'KB']:
+                    return 'KP'
+
+        # Rule 18: dipika- + KP
+        if word_lower.startswith('dipika'):
+            base_word = word_lower[6:]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KP'
+
+        # Rule 19: dipi- + [KP / KB]
+        if word_lower.startswith('dipi'):
+            base_word = word_lower[4:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KP', 'KB']:
+                    return 'KP'
+
+        # Rule 20: kapi- + [KP / KB]
+        if word_lower.startswith('kapi'):
+            base_word = word_lower[4:]
+            if base_word:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KP', 'KB']:
+                    return 'KP'
+
+        # Rule 21: ka- + KP + -an
+        if word_lower.startswith('ka') and word_lower.endswith('an'):
+            base_word = word_lower[2:-2]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KP'
+
+        # Rule 22: ka- + KP + -eun
+        if word_lower.startswith('ka') and word_lower.endswith('eun'):
+            base_word = word_lower[2:-3]
+            if base_word and self._get_word_tag(base_word) == 'KP':
+                return 'KP'
+
+        return None
+
     def tag_word(self, word: str) -> str:
         """Tag a single word"""
         # First check exact match in dataset
@@ -286,9 +481,14 @@ class SundaPOSTagger:
             return rajèkan_tag
 
         # Apply KB rules for kecap rundayan (affixes)
-        rundayan_tag = self._apply_kb_rules_rundayan(word)
-        if rundayan_tag:
-            return rundayan_tag
+        kb_rundayan_tag = self._apply_kb_rules_rundayan(word)
+        if kb_rundayan_tag:
+            return kb_rundayan_tag
+
+        # Apply KP rules for kecap rundayan (affixes)
+        kp_rundayan_tag = self._apply_kp_rules_rundayan(word)
+        if kp_rundayan_tag:
+            return kp_rundayan_tag
 
         # Default tag if no rules match
         return 'UNK'  # Unknown
@@ -328,19 +528,50 @@ if __name__ == "__main__":
     # Initialize tagger dengan dataset
     tagger = SundaPOSTagger('/content/drive/MyDrive/Anotasi/dataset_kata_dan_tag_sunda.csv')
 
-    print("=== Sunda POS Tagger (Updated with Kecap Rajèkan) ===\n")
+    print("=== Sunda POS Tagger (Updated with KB & KP Rundayan Rules) ===\n")
 
-    # Test kata dengan rule rundayan (berimbuhan)
-    print("Test Kecap Rundayan (berimbuhan):")
-    test_rundayan = ["kahadean", "pangaweruh", "pakareman", "ngajarkeun"]
-    for word in test_rundayan:
+    # Test kata dengan rule KB rundayan (berimbuhan)
+    print("Test KB Rundayan (berimbuhan):")
+    test_kb_rundayan = ["kahadean", "pangaweruh", "pakareman", "ngajarkeun"]
+    for word in test_kb_rundayan:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
+
+    print("\n" + "="*50 + "\n")
+
+    # Test kata dengan rule KP rundayan (berimbuhan)
+    print("Test KP Rundayan (berimbuhan):")
+    test_kp_rundayan = [
+        "balik",           # ba- + KB/KP
+        "didahar",         # di- + KB/KP/WIL
+        "kapanggih",       # ka- + KP
+        "ngadahar",        # nga- + KB/KP/KS/WIL/KT
+        "pamaké",          # pa- + KP
+        "sinareng",        # -ar- + KP/KT
+        "aringkuh",        # ar- + KP/KT
+        "tinulis",         # -in- + KP
+        "sumurat",         # -um- + KB/KS
+        "tulisan",         # KB/KP/KS + -an
+        "tuliskeun",       # KB/KP + -keun
+        "dicaritakeun",    # di- + -ar- + KP
+        "tingcarita",      # ting- + -ar- + KP
+        "ditulisan",       # di- + KP/KS/KB + -an
+        "dituliskeun",     # di- + KP/KS/KB + -keun
+        "dipikaresep",     # dipika- + KP
+        "dipitulung",      # dipi- + KP/KB
+        "kapitulungan",    # kapi- + KP/KB
+        "katurunan",       # ka- + KP + -an
+        "kapanggihan"      # ka- + KP + -eun
+    ]
+
+    for word in test_kp_rundayan:
         tag = tagger.tag_word(word)
         print(f"{word} -> {tag}")
 
     print("\n" + "="*50 + "\n")
 
     # Test kata dengan rule rajèkan (pengulangan)
-    print("Test Kecap Rajèkan (pengulangan):")
+    print("Test KB Rajèkan (pengulangan):")
     test_rajèkan = [
         "imah-imah",           # Rule 1: KB diulang
         "buku-buki",           # Rule 2: Similar dengan perbedaan
@@ -363,7 +594,8 @@ if __name__ == "__main__":
     test_sentences = [
         "Imah-imah di kampung teh saé",
         "Budak-budak keur maén bal-balan",
-        "Sabalad-balad téh asak pisan"
+        "Manéhna ngadahar béas di dapur",
+        "Buku dituliskeun ku pangarang"
     ]
 
     print("Test kalimat:")
