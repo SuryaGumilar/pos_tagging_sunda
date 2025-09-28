@@ -50,8 +50,128 @@ class SundaPOSTagger:
             return True, base_word
         return False, word
 
-    def _apply_kb_rules(self, word: str) -> Optional[str]:
-        """Apply KB rules to determine if word should be tagged as KB"""
+    def _check_double_letter_repetition(self, word: str) -> Tuple[bool, str, int]:
+        """
+        Check if word starts with double letter repetition (tutu..., coco..., sese...)
+        Returns: (has_repetition, word_without_repetition, repetition_length)
+        """
+        if len(word) >= 4:
+            # Check for 2-letter repetition
+            if word[0:2] == word[2:4]:
+                return True, word[2:], 2
+            # Check for 3-letter repetition
+            if len(word) >= 6 and word[0:3] == word[3:6]:
+                return True, word[3:], 3
+        return False, word, 0
+
+    def _is_similar_with_difference(self, word1: str, word2: str, max_diff: int = 2) -> bool:
+        """Check if two words are similar with max 1-2 character differences"""
+        if abs(len(word1) - len(word2)) > max_diff:
+            return False
+
+        differences = 0
+        min_len = min(len(word1), len(word2))
+
+        for i in range(min_len):
+            if word1[i] != word2[i]:
+                differences += 1
+
+        # Add length difference to differences count
+        differences += abs(len(word1) - len(word2))
+
+        return differences <= max_diff
+
+    def _apply_kb_rules_rajèkan(self, word: str) -> Optional[str]:
+        """Apply KB rules for kecap rajèkan (kata berulang)"""
+        word_lower = word.lower()
+
+        # Rule 1: KB diulang 2x dengan tanda -
+        if '-' in word_lower:
+            parts = word_lower.split('-')
+            if len(parts) == 2:
+                word1, word2 = parts[0], parts[1]
+
+                # Rule 1: Exact repetition
+                if word1 == word2 and self._get_word_tag(word1) == 'KB':
+                    return 'KB'
+
+                # Rule 2: Similar with 1-2 character difference
+                if (self._is_similar_with_difference(word1, word2) and
+                    self._get_word_tag(word1) == 'KB'):
+                    return 'KB'
+
+        # Rule 3: Double letter repetition at start
+        has_rep, base_word, _ = self._check_double_letter_repetition(word_lower)
+        if has_rep:
+            base_tag = self._get_word_tag(base_word)
+            if base_tag in ['KB']:
+                return 'KB'
+
+        # Rule 4: sa- + double letter repetition
+        if word_lower.startswith('sa'):
+            remaining = word_lower[2:]
+            has_rep, base_word, _ = self._check_double_letter_repetition(remaining)
+            if has_rep and self._get_word_tag(base_word) == 'KB':
+                return 'KB'
+
+        # Rule 5: Double letter repetition + -an
+        if word_lower.endswith('an'):
+            word_without_an = word_lower[:-2]
+            has_rep, base_word, _ = self._check_double_letter_repetition(word_without_an)
+            if has_rep:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KP', 'KS']:
+                    return 'KB'
+
+        # Rule 6: Double letter repetition + -eun
+        if word_lower.endswith('eun'):
+            word_without_eun = word_lower[:-3]
+            has_rep, base_word, _ = self._check_double_letter_repetition(word_without_eun)
+            if has_rep and self._get_word_tag(base_word) == 'KB':
+                return 'KB'
+
+        # Rule 7: pa- + double/triple letter repetition
+        if word_lower.startswith('pa'):
+            remaining = word_lower[2:]
+            has_rep, base_word, rep_len = self._check_double_letter_repetition(remaining)
+            if has_rep:
+                base_tag = self._get_word_tag(base_word)
+                if base_tag in ['KB', 'KS']:
+                    return 'KB'
+
+        # Rule 8: sa- + KB repeated with -
+        if word_lower.startswith('sa') and '-' in word_lower:
+            remaining = word_lower[2:]  # Remove sa-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'KB':
+                        return 'KB'
+
+        # Rule 9: pang- + KS repeated with -
+        if word_lower.startswith('pang') and '-' in word_lower:
+            remaining = word_lower[4:]  # Remove pang-
+            if '-' in remaining:
+                parts = remaining.split('-')
+                if len(parts) == 2 and parts[0] == parts[1]:
+                    if self._get_word_tag(parts[0]) == 'KS':
+                        return 'KB'
+
+        # Rule 10: Repeated word with - + -an suffix
+        if '-' in word_lower and word_lower.endswith('an'):
+            word_without_an = word_lower[:-2]
+            if '-' in word_without_an:
+                parts = word_without_an.split('-')
+                if len(parts) >= 2:
+                    first_word = parts[0]
+                    base_tag = self._get_word_tag(first_word)
+                    if base_tag in ['KB', 'KP']:
+                        return 'KB'
+
+        return None
+
+    def _apply_kb_rules_rundayan(self, word: str) -> Optional[str]:
+        """Apply KB rules for kecap rundayan (kata berimbuhan)"""
         word_lower = word.lower()
 
         # Rule: (-ar- jika huruf ke-2 a dan ke-3 r) + KB
@@ -63,11 +183,11 @@ class SundaPOSTagger:
             # Continue with other rules using word_without_ar
             word_lower = word_without_ar
 
-        # Rule: ka- + KS
-        if word_lower.startswith('ka'):
-            base_word = word_lower[2:]
-            if base_word and self._get_word_tag(base_word) == 'KS':
-                return 'KB'
+        # Rule: ka- + KS (currently non-active due to same rule with KS)
+        # if word_lower.startswith('ka'):
+        #     base_word = word_lower[2:]
+        #     if base_word and self._get_word_tag(base_word) == 'KS':
+        #         return 'KB'
 
         # Rule: pa- + [KB / KP / KS]
         if word_lower.startswith('pa'):
@@ -160,10 +280,15 @@ class SundaPOSTagger:
         if exact_tag:
             return exact_tag
 
-        # Apply KB rules
-        kb_tag = self._apply_kb_rules(word)
-        if kb_tag:
-            return kb_tag
+        # Apply KB rules for kecap rajèkan (repetition)
+        rajèkan_tag = self._apply_kb_rules_rajèkan(word)
+        if rajèkan_tag:
+            return rajèkan_tag
+
+        # Apply KB rules for kecap rundayan (affixes)
+        rundayan_tag = self._apply_kb_rules_rundayan(word)
+        if rundayan_tag:
+            return rundayan_tag
 
         # Default tag if no rules match
         return 'UNK'  # Unknown
@@ -179,7 +304,7 @@ class SundaPOSTagger:
             List of tuples (word, tag)
         """
         # Simple tokenization (split by whitespace and remove punctuation)
-        words = re.findall(r'\b\w+\b', sentence)
+        words = re.findall(r'\b[\w-]+\b', sentence)  # Updated to include hyphens
 
         tagged_words = []
         for word in words:
@@ -203,26 +328,45 @@ if __name__ == "__main__":
     # Initialize tagger dengan dataset
     tagger = SundaPOSTagger('/content/drive/MyDrive/Anotasi/dataset_kata_dan_tag_sunda.csv')
 
-    # Contoh penggunaan
-    print("=== Sunda POS Tagger ===\n")
+    print("=== Sunda POS Tagger (Updated with Kecap Rajèkan) ===\n")
 
-    # Tag kata tunggal
-    test_words = ["abus", "aceuk", "ngacleng", "kahadean", "pangaweruh"]
-    print("Tag kata tunggal:")
-    for word in test_words:
+    # Test kata dengan rule rundayan (berimbuhan)
+    print("Test Kecap Rundayan (berimbuhan):")
+    test_rundayan = ["kahadean", "pangaweruh", "pakareman", "ngajarkeun"]
+    for word in test_rundayan:
         tag = tagger.tag_word(word)
         print(f"{word} -> {tag}")
 
     print("\n" + "="*50 + "\n")
 
-    # Tag kalimat
-    test_sentences = [
-        "Abdi resep pisan ka tanah Sunda",
-        "Manehna keur ngajarkeun budak alit",
-        "Pangaweruh teh hade pisan"
+    # Test kata dengan rule rajèkan (pengulangan)
+    print("Test Kecap Rajèkan (pengulangan):")
+    test_rajèkan = [
+        "imah-imah",           # Rule 1: KB diulang
+        "buku-buki",           # Rule 2: Similar dengan perbedaan
+        "tutulung",            # Rule 3: Double letter + base word
+        "satutulung",          # Rule 4: sa- + double letter
+        "tutulungan",          # Rule 5: Double letter + -an
+        "patutulungan",        # Rule 7: pa- + double letter
+        "sabalad-balad",       # Rule 8: sa- + KB repeated
+        "pangèling-èling",     # Rule 9: pang- + KS repeated
+        "ubar-ubaran"          # Rule 10: Repeated + -an
     ]
 
-    print("Tag kalimat:")
+    for word in test_rajèkan:
+        tag = tagger.tag_word(word)
+        print(f"{word} -> {tag}")
+
+    print("\n" + "="*50 + "\n")
+
+    # Test kalimat
+    test_sentences = [
+        "Imah-imah di kampung teh saé",
+        "Budak-budak keur maén bal-balan",
+        "Sabalad-balad téh asak pisan"
+    ]
+
+    print("Test kalimat:")
     for sentence in test_sentences:
         print(f"Input: {sentence}")
         tagged = tagger.tag_sentence_string(sentence)
